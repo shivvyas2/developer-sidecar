@@ -168,6 +168,16 @@ All notable changes to Developer Sidecar are recorded here. The format follows
   The contents of a heredoc or a `$( )` don't pick the scene either. Test
   runs from .NET, Gradle, Maven, Elixir, Swift, Flutter, Rails and Laravel
   count, and `vercel env pull` or `vercel link` is no longer a deploy.
+- The project scan never reads a file through a symlink, so a repo holding
+  `requirements.txt -> ~/.ssh/id_ed25519` can't make Sidecar open the key.
+- A session started inside a repo (say in `packages/web`) finds the repo,
+  its remote and the root `.gitignore`. Git worktrees and submodules read
+  the right config, so the checklist no longer asks you to create a remote
+  you already have, and a submodule's URL is never taken for the project's.
+- The scan skips folders above your home folder (`/Users`, `/home`) and
+  tool caches like `Pods`, `vendor`, `.gradle` and `.dart_tool` in projects
+  without a `.gitignore`. A `pyproject.toml` dependency with an environment
+  marker (`"tomli; python_version < '3.11'"`) no longer empties the list.
 
 ## [0.1.0] - 2026-10-15
 

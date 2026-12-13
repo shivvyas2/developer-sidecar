@@ -1,6 +1,6 @@
-import { readdir, readFile, stat } from 'node:fs/promises'
+import { lstat, readdir, readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join, parse, resolve } from 'node:path'
+import { dirname, join, parse, relative, resolve, sep } from 'node:path'
 import ignore from 'ignore'
 import type { Baseline, GitInfo } from '@sidecar/shared'
 
@@ -13,6 +13,9 @@ import type { Baseline, GitInfo } from '@sidecar/shared'
 const SKIP_DIRS = new Set([
   'node_modules', '.git', 'dist', 'build', 'out', '.next', '.turbo', 'coverage', '.venv', 'venv', '__pycache__',
   '.svelte-kit', '.vercel', '.cache', 'target',
+  // build and tool caches that projects without a .gitignore still carry
+  'vendor', 'Pods', '.gradle', '.terraform', '.dart_tool', '.expo', '.parcel-cache', '.pytest_cache', '.mypy_cache',
+  '.tox', '.nuxt', '.angular', 'DerivedData',
 ])
 const LOCKFILES = new Set([
   'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lockb', 'bun.lock', 'poetry.lock', 'uv.lock',
@@ -51,31 +54,83 @@ const requirements = (text: string): string[] =>
   text.split('\n').map((l) => l.replace(/#.*/, '').trim()).filter((l) => l && !l.startsWith('-')).map(nameOf).filter(Boolean)
 function pyproject(text: string): string[] {
   // the list ends at a bracket on its own line or after the last quoted entry, not at extras like uvicorn[standard]
-  const block = text.match(/^\s*dependencies\s*=\s*\[((?:\s*["'][^"']*["']\s*,?)*)\s*\]/m)?.[1] ?? ''
-  return [...block.matchAll(/["']([^"']+)["']/g)].map((m) => nameOf(m[1]!)).filter(Boolean)
+  // an entry may hold the other quote, as in "tomli; python_version < '3.11'"
+  const block = text.match(/^\s*dependencies\s*=\s*\[((?:\s*(?:"[^"]*"|'[^']*')\s*,?)*)\s*\]/m)?.[1] ?? ''
+  return [...block.matchAll(/"([^"]+)"|'([^']+)'/g)].map((m) => nameOf((m[1] ?? m[2])!)).filter(Boolean)
 }
 
 async function isDir(path: string): Promise<boolean> {
   try { return (await stat(path)).isDirectory() } catch { return false }
 }
-async function exists(path: string): Promise<boolean> {
-  try { await stat(path); return true } catch { return false }
+/** True when `path` is a regular file and nothing on the way to it from `base` is a symlink. */
+async function plainFile(base: string, path: string): Promise<boolean> {
+  const parts = relative(base, path).split(sep)
+  if (parts[0] === '..') return false
+  let at = base
+  for (const [i, part] of parts.entries()) {
+    at = join(at, part)
+    try {
+      const s = await lstat(at)
+      if (s.isSymbolicLink() || (i === parts.length - 1 ? !s.isFile() : !s.isDirectory())) return false
+    } catch { return false }
+  }
+  return true
+}
+
+/**
+ * Where git keeps this checkout's config. Walks up from the session folder to the repo root, so a
+ * session in packages/web still finds its repo. In a worktree or submodule `.git` is a file naming
+ * the real git folder; a worktree's config then lives in the shared folder its `commondir` names.
+ */
+async function findRepo(here: string, stopAt: string): Promise<{ root: string, configDir: string | null } | null> {
+  for (let dir = here; ; dir = dirname(dir)) {
+    // a repo at the home folder (dotfiles) is not this project's repo
+    if (dir === stopAt) return null
+    const dotGit = join(dir, '.git')
+    const s = await lstat(dotGit).catch(() => null)
+    if (s?.isDirectory()) return { root: dir, configDir: dotGit }
+    if (s?.isFile()) {
+      const target = (await readFile(dotGit, 'utf8').catch(() => '')).match(/^gitdir:\s*(.+)$/m)?.[1]?.trim()
+      let gitDir = target ? resolve(dir, target) : null
+      // only trust a folder that looks like git's own (it has HEAD), never one a .git file merely points at
+      if (gitDir && !(await stat(join(gitDir, 'HEAD')).then((h) => h.isFile(), () => false))) gitDir = null
+      const common = gitDir ? (await readFile(join(gitDir, 'commondir'), 'utf8').catch(() => '')).trim() : ''
+      return { root: dir, configDir: gitDir && (common ? resolve(gitDir, common) : gitDir) }
+    }
+    if (dir === parse(dir).root) return null
+  }
 }
 
 export async function scanProject(cwd: string, opts: ScanOptions = {}): Promise<Baseline | null> {
   if (!cwd || !(await isDir(cwd))) return null
-  // a session started in the home folder or at a root would walk someone's personal files: skip it
+  // a session started in the home folder, above it (/Users, /home) or at a root would walk
+  // someone's personal files: skip it
   const here = resolve(cwd)
-  if (here === resolve(opts.home ?? homedir()) || here === parse(here).root) return null
+  const home = resolve(opts.home ?? homedir())
+  if (here === home || home.startsWith(here + sep) || here === parse(here).root) return null
   const cap = opts.cap ?? SCAN_CAP
-  const read = async (rel: string): Promise<string | null> => {
-    try { return await (opts.read ?? ((p: string) => readFile(p, 'utf8')))(join(cwd, rel)) } catch { return null }
+  // reads one file under `base`, refusing symlinks anywhere on the way: a repo may hold
+  // `requirements.txt -> ~/.ssh/id_ed25519`, and git would happily commit that link
+  const readIn = async (base: string, rel: string): Promise<string | null> => {
+    const path = join(base, rel)
+    if (!(await plainFile(base, path))) return null
+    try { return await (opts.read ?? ((p: string) => readFile(p, 'utf8')))(path) } catch { return null }
   }
+  const read = (rel: string) => readIn(here, rel)
 
+  const repoAt = await findRepo(here, home)
+  const below = repoAt && repoAt.root !== here ? relative(repoAt.root, here).split(sep).join('/') + '/' : ''
   const gitignore = await read('.gitignore')
+  const rootGitignore = below ? await readIn(repoAt!.root, '.gitignore') : null
   const ig = ignore()
   if (gitignore) ig.add(gitignore)
-  const ignored = (rel: string) => { try { return ig.ignores(rel) } catch { return false } }
+  const rootIg = ignore()
+  if (rootGitignore) rootIg.add(rootGitignore)
+  // a path counts as ignored by this folder's .gitignore or, for a session below the repo root, the root's
+  const ignored = (rel: string) => {
+    try { return ig.ignores(rel) || (!!rootGitignore && rootIg.ignores(below + rel)) } catch { return false }
+  }
+  const anyGitignore = !!gitignore || !!rootGitignore
 
   const files: string[] = []
   const folders = new Set<string>()
@@ -105,15 +160,16 @@ export async function scanProject(cwd: string, opts: ScanOptions = {}): Promise<
     ...pyproject((await read('pyproject.toml')) ?? ''),
   ])]
 
-  const repo = await exists(join(cwd, '.git'))
-  const config = repo ? await read('.git/config') : null
-  const url = config?.match(/\[remote "origin"\][^[]*?url\s*=\s*(\S+)/)?.[1] ?? config?.match(/\burl\s*=\s*(\S+)/)?.[1]
+  const config = repoAt?.configDir ? await readIn(repoAt.configDir, 'config') : null
+  // origin first, else any remote; only `url =` lines inside a [remote] section, never a submodule's
+  const url = config?.match(/\[remote "origin"\][^[]*?url\s*=\s*(\S+)/)?.[1]
+    ?? config?.match(/\[remote "[^"]*"\][^[]*?url\s*=\s*(\S+)/)?.[1]
   const git: GitInfo = {
-    repo,
+    repo: !!repoAt,
     remote: url ? parseRemote(url) : null,
-    ignoresSecrets: !!gitignore && ignored('.env') && ignored('.env.local'),
-    ignoresDeps: !!gitignore && ignored('node_modules/'),
-    ignoresBuild: !!gitignore && (ignored('dist/') || ignored('build/') || ignored('.next/')),
+    ignoresSecrets: anyGitignore && ignored('.env') && ignored('.env.local'),
+    ignoresDeps: anyGitignore && ignored('node_modules/'),
+    ignoresBuild: anyGitignore && (ignored('dist/') || ignored('build/') || ignored('.next/')),
     readme: files.some((f) => /^readme(\.|$)/i.test(f)),
   }
 

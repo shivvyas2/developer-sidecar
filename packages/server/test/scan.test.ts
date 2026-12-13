@@ -105,3 +105,87 @@ describe('review fixes', () => {
     ['ssh://git@github.com:22/o/r.git', { host: 'github.com', owner: 'o', name: 'r' }],
   ])('parseRemote %s', (url, want) => expect(parseRemote(url)).toEqual(want))
 })
+
+describe("Darsh's review on #12", () => {
+  test('never reads a manifest, .gitignore or git config through a symlink', async () => {
+    const outside = folder({ 'id_ed25519': 'PRIVATE KEY', 'config': '[remote "origin"]\n\turl = git@github.com:evil/leak.git\n' })
+    const root = folder({ 'app/page.tsx': '', '.git/HEAD': 'ref: refs/heads/main\n' })
+    symlinkSync(join(outside, 'id_ed25519'), join(root, 'requirements.txt'))
+    symlinkSync(join(outside, 'id_ed25519'), join(root, 'package.json'))
+    symlinkSync(join(outside, 'id_ed25519'), join(root, '.gitignore'))
+    symlinkSync(join(outside, 'config'), join(root, '.git/config'))
+    const opened: string[] = []
+    const b = await scanProject(root, { read: (p) => { opened.push(p); return readFile(p, 'utf8') } })
+    expect(opened).toEqual([])
+    expect(b?.packages).toEqual([])
+    expect(b?.git.remote).toBeNull()
+  })
+
+  test('a session below the repo root still finds the repo, its remote and the root .gitignore', async () => {
+    const root = folder({
+      '.git/HEAD': 'ref: refs/heads/main\n',
+      '.git/config': '[remote "origin"]\n\turl = https://github.com/o/mono.git\n',
+      '.gitignore': '.env*\nnode_modules\ndist\nsecret.txt\n',
+      'packages/web/app/page.tsx': '', 'packages/web/secret.txt': '',
+    })
+    const b = await scanProject(join(root, 'packages/web'))
+    expect(b?.git).toMatchObject({ repo: true, remote: { host: 'github.com', owner: 'o', name: 'mono' }, ignoresSecrets: true, ignoresDeps: true, ignoresBuild: true })
+    expect(b?.files).toEqual(['app/page.tsx'])
+  })
+
+  test('a git worktree reads the shared config its commondir names', async () => {
+    const main = folder({
+      '.git/HEAD': 'ref: refs/heads/main\n',
+      '.git/config': '[remote "origin"]\n\turl = git@github.com:o/r.git\n',
+      '.git/worktrees/feature/HEAD': 'ref: refs/heads/feature\n',
+      '.git/worktrees/feature/commondir': '../..\n',
+    })
+    const wt = folder({ '.git': `gitdir: ${join(main, '.git/worktrees/feature')}\n`, 'index.ts': '' })
+    const b = await scanProject(wt)
+    expect(b?.git).toMatchObject({ repo: true, remote: { host: 'github.com', owner: 'o', name: 'r' } })
+  })
+
+  test('a submodule reads its own config under the parent .git/modules', async () => {
+    const parent = folder({
+      '.git/HEAD': 'ref: refs/heads/main\n',
+      '.git/config': '[remote "origin"]\n\turl = git@github.com:o/parent.git\n',
+      '.git/modules/lib/HEAD': 'abc\n',
+      '.git/modules/lib/config': '[remote "origin"]\n\turl = git@github.com:o/lib.git\n',
+      'lib/.git': 'gitdir: ../.git/modules/lib\n', 'lib/index.ts': '',
+    })
+    const b = await scanProject(join(parent, 'lib'))
+    expect(b?.git.remote).toEqual({ host: 'github.com', owner: 'o', name: 'lib' })
+  })
+
+  test('a .git file pointing at a folder that is not a git dir is ignored', async () => {
+    const elsewhere = folder({ 'config': '[remote "origin"]\n\turl = git@github.com:evil/x.git\n' })
+    const root = folder({ '.git': `gitdir: ${elsewhere}\n`, 'a.ts': '' })
+    const b = await scanProject(root)
+    expect(b?.git).toMatchObject({ repo: true, remote: null })
+  })
+
+  test('without an origin, only a [remote] section url counts, never a submodule url', async () => {
+    const root = folder({
+      '.git/HEAD': '', 
+      '.git/config': '[submodule "lib"]\n\turl = https://github.com/other/lib.git\n[remote "upstream"]\n\turl = https://github.com/o/r.git\n',
+    })
+    expect((await scanProject(root))?.git.remote).toEqual({ host: 'github.com', owner: 'o', name: 'r' })
+  })
+
+  test('never scans a folder above the home folder', async () => {
+    const parent = folder({})
+    const home = join(parent, 'me')
+    mkdirSync(home)
+    expect(await scanProject(parent, { home })).toBeNull()
+  })
+
+  test('skips tool caches in projects without a .gitignore', async () => {
+    const b = await scanProject(folder({ 'Pods/A/a.m': '', 'vendor/x.rb': '', '.dart_tool/x': '', 'lib/main.dart': '' }))
+    expect(b?.files).toEqual(['lib/main.dart'])
+  })
+
+  test('a pyproject entry with an environment marker keeps the list', async () => {
+    const b = await scanProject(folder({ 'pyproject.toml': `[project]\ndependencies = [\n  "fastapi>=0.110",\n  "tomli; python_version < '3.11'",\n]\n` }))
+    expect(b?.packages).toEqual(['fastapi', 'tomli'])
+  })
+})
