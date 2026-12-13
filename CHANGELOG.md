@@ -6,6 +6,8 @@ All notable changes to Developer Sidecar are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-13
+
 ### Added
 
 - **Your project as a town.** The Stage is now a 3D town, seen from a fixed
