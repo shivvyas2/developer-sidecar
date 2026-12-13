@@ -14,6 +14,8 @@
   <img src="https://img.shields.io/badge/Claude%20Code-plugin-d97757.svg" alt="Claude Code plugin">
 </p>
 
+<p align="center"><img src="docs/media/sidecar-demo.gif" width="720" alt="Developer Sidecar while Claude builds a bakery website: the Stage shows the project as a small 3D town that grows step by step, with a caption for each step, a checks panel and a Where things stand card that ends in Done"></p>
+
 People who "vibecode" with Claude Code often have no idea what is happening while Claude works. Commands, file edits, API connections and MCP setup scroll past as jargon, and apps get shipped that nobody involved really understands.
 
 Developer Sidecar sits next to your Claude Code session and narrates it. Every step Claude takes becomes a short scene drawn like a drafting instrument, on a little "town" of isometric blocks that grows as your app grows, a caption in plain words. A map shows the parts of the app being built, the steps read as a story, and each time Claude finishes, a short recap says where things stand and what it means for a real app. Architecture choices are collected as decisions, and the technical terms Claude uses are collected into a glossary.
