@@ -29,6 +29,9 @@ All notable changes to Developer Sidecar are recorded here. The format follows
   screens, Spring controllers, services and repositories, and Terraform,
   AWS and Google Cloud setup files now become the right buildings, also
   when one repository holds several kinds of project.
+- **Building blocks from every kind of project.** Packages are now read from
+  Swift, CocoaPods, Maven, Gradle, Go and Rust lists too, and from every
+  package in a repository that holds several.
 
 ### Changed
 
