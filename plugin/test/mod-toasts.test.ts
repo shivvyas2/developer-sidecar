@@ -56,3 +56,12 @@ test('review I3: a null cast member never throws', () => {
   ;(st.scene as unknown as { cast: unknown }).cast = 'nope'
   expect(vendorOf(st)).toBeUndefined()
 })
+
+test('a schema change that could lose data warns once, a safe one says nothing', () => {
+  const write = (id: string, content: string) => ({ id, category: 'data', status: 'running', toolName: 'Write', input: { file_path: 'db/migrations/2.sql', content } }) as unknown as FeedStep
+  const mem = freshMemory()
+  milestones([], mem)
+  const steps = [write('a', 'alter table orders add column discount int'), write('b', 'alter table orders drop column note')]
+  expect(milestones(steps, mem)).toEqual(['▲ CHECK THIS · Removing note from orders, with everything stored in it'])
+  expect(milestones(steps, mem)).toEqual([])
+})

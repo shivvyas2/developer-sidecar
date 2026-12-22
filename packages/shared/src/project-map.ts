@@ -4,6 +4,7 @@ import { envFilesIn, INSTALL, packagesIn, segments } from './shell'
 import type { Baseline } from './city/baseline'
 import { detectTypes, signalsIn, sortByType } from './project-type'
 import type { FeedStep } from './step'
+import { applySchema, isSchemaFile, type SchemaTable } from './schema'
 import { detectVendor } from './vendors'
 
 /**
@@ -155,6 +156,7 @@ export function projectMap(steps: readonly MapStep[], cwd?: string, baseline?: B
       const vendor = detectVendor(stem(f))
       if (vendor && c?.kind !== 'service' && CODE.test(f)) seed('service', vendor, vendor, f)
     }
+    for (const t of baseline.tables ?? []) seed('data', `table:${t.name.toLowerCase()}`, `${humanize(t.name)} table`, t.file)
     for (const pkg of baseline.packages) {
       seed('blocks', pkg, pkg)
       const vendor = detectVendor(pkg)
@@ -202,4 +204,14 @@ export function projectMap(steps: readonly MapStep[], cwd?: string, baseline?: B
     .map((kind) => ({ kind, title: MAP_TITLES[kind], items: [...items.values()].filter((i) => i.kind === kind).map(({ kind: _k, ...i }) => i) }))
     .filter((s) => s.items.length > 0)
   return { sections }
+}
+
+/** The tables as the schema files describe them now: the scan's, with what Claude has written since played on top. */
+export function tablesNow(steps: readonly MapStep[], baseline?: Baseline): SchemaTable[] {
+  return steps.reduce<SchemaTable[]>((tables, s) => {
+    const input = isRecord(s.input) ? s.input : {}
+    const file = fileOf(input)
+    return s.status === 'ok' && WRITES.has(s.toolName) && isSchemaFile(file)
+      ? applySchema(tables, str(input.content) || str(input.new_string), basename(file)) : tables
+  }, baseline?.tables ?? [])
 }

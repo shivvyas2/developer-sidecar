@@ -2,12 +2,13 @@ import { lstat, readdir, readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, parse, relative, resolve, sep } from 'node:path'
 import ignore from 'ignore'
-import type { Baseline, GitInfo } from '@sidecar/shared'
+import { applySchema, isSchemaFile, type Baseline, type GitInfo, type SchemaTable } from '@sidecar/shared'
 
 /**
  * One look at a session's project folder, so the city can draw the project as it already stands.
- * It reads names only: file and folder names, plus the dependency manifests, `.gitignore` and
- * `.git/config`. It never opens any other file, and never a `.env` file.
+ * It lists file and folder names, and opens only the dependency manifests, `.gitignore`, `.git/config`
+ * and database schema files, keeping just the names and types of tables and columns from those.
+ * It never opens any other file, and never a `.env` file.
  */
 
 const SKIP_DIRS = new Set([
@@ -22,6 +23,9 @@ const LOCKFILES = new Set([
   'Cargo.lock', 'Gemfile.lock', 'composer.lock',
 ])
 export const SCAN_CAP = 5000
+/** Enough for years of migrations; a file past the size is a data dump, not a schema. */
+const SCHEMA_FILES = 300
+const SCHEMA_BYTES = 512 * 1024
 
 export interface ScanOptions {
   /** Most files listed before the remaining folders stand in for theirs. */
@@ -173,5 +177,14 @@ export async function scanProject(cwd: string, opts: ScanOptions = {}): Promise<
     readme: files.some((f) => /^readme(\.|$)/i.test(f)),
   }
 
-  return { files: files.sort(), packages, folders: [...folders].sort(), truncated, git, scannedAt: (opts.now ?? Date.now)() }
+  // oldest first, with V10 after V2; when there are too many, the newest would make no sense without the first
+  let tables: SchemaTable[] = []
+  const schemas = files.filter(isSchemaFile).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).slice(0, SCHEMA_FILES)
+  for (const f of schemas) {
+    const size = await lstat(join(here, f)).then((s) => s.size, () => Infinity)
+    const text = size <= SCHEMA_BYTES ? await read(f) : null
+    if (text) tables = applySchema(tables, text, f)
+  }
+
+  return { files: files.sort(), packages, tables, folders: [...folders].sort(), truncated, git, scannedAt: (opts.now ?? Date.now)() }
 }

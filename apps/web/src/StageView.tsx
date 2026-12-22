@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useReducer, useState } from 'react'
-import { buildRecap, isExplained, storyOf, townOf, type Attention, type Baseline, type ConceptId, type FeedStep, type ProjectMap, type RecapEntry, type StepExplanation } from '@sidecar/shared'
+import { buildRecap, isExplained, storyOf, tablesNow, townOf, type Attention, type Baseline, type ConceptId, type FeedStep, type ProjectMap, type RecapEntry, type StepExplanation } from '@sidecar/shared'
 import { checksOf, HEALTH_LIGHT, HEALTH_WORD, healthOf, type Readout } from '@sidecar/ui-kit'
 import { Chip, PulledCard, ReadoutPanel } from './ds'
 import { ConceptCard } from './city/ConceptCard'
@@ -52,6 +52,7 @@ export function StageTab({ sessionId, loaded, steps, explanations, recaps, proje
   const [replay, setReplay] = useState<number | null>(null)
   const [picked, setPicked] = useState<Picked | null>(null)
   const ids = useMemo(() => steps.map((s) => s.id), [steps])
+  const tables = useMemo(() => tablesNow(steps, baseline), [steps, baseline])
   const latestId = ids.length > 0 ? ids[ids.length - 1]! : null
 
   // a new session or its first snapshot starts live
@@ -116,7 +117,7 @@ export function StageTab({ sessionId, loaded, steps, explanations, recaps, proje
       <aside className="stagetab__side">
         <ReadoutPanel label="Stage readout" fields={readoutFields(readout)} note={`${tag ?? (live ? 'LIVE' : 'REPLAY')} · ${now}`} />
         {concept ? (
-          <ConceptCard key={concept + (picked?.building ?? picked?.stepId ?? '')} card={cardFor(concept, town, steps)}
+          <ConceptCard key={concept + (picked?.building ?? picked?.stepId ?? '')} card={cardFor(concept, town, steps, tables)}
             {...(pickedBuilding ? { name: pickedBuilding.name } : {})}
             onPickStep={(id) => { const i = ids.indexOf(id); if (i >= 0) seek(i) }}
             onConcept={(id) => setPicked({ concept: id })}

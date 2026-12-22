@@ -1,4 +1,4 @@
-import { CONCEPTS, conceptOfBuilding, conceptOfScene, inYourProject, sceneOf, type CityTown, type ConceptId, type FeedStep } from '@sidecar/shared'
+import { CONCEPTS, conceptOfBuilding, conceptOfScene, inYourProject, sceneOf, type CityTown, type ConceptId, type FeedStep, type SchemaTable } from '@sidecar/shared'
 
 /** Everything a concept card shows, from the analogy down to this project's real files and steps. */
 export interface ConceptCardView {
@@ -8,17 +8,22 @@ export interface ConceptCardView {
   layer2: string
   files: string[]
   steps: { id: string; caption: string }[]
+  /** The project's tables, on the cards about data. */
+  tables: SchemaTable[]
   related: { id: ConceptId; city: string }[]
   glossaryTerm?: string
 }
 
-export function cardFor(id: ConceptId, town: CityTown, steps: readonly Pick<FeedStep, 'id' | 'caption'>[]): ConceptCardView {
+const ABOUT_TABLES = new Set<ConceptId>(['database', 'table', 'migration'])
+
+export function cardFor(id: ConceptId, town: CityTown, steps: readonly Pick<FeedStep, 'id' | 'caption'>[], tables: readonly SchemaTable[] = []): ConceptCardView {
   const c = CONCEPTS[id]
   const mine = inYourProject(id, town)
   const ids = new Set(mine.stepIds)
   return {
     id, city: c.city, layer1: c.analogy, layer2: c.real, files: mine.files,
     steps: steps.filter((s) => ids.has(s.id)).map((s) => ({ id: s.id, caption: s.caption })),
+    tables: ABOUT_TABLES.has(id) ? [...tables] : [],
     related: c.related.map((r) => ({ id: r, city: CONCEPTS[r].city })),
     ...(c.glossaryTerm ? { glossaryTerm: c.glossaryTerm } : {}),
   }

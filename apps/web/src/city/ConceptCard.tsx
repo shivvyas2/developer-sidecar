@@ -17,8 +17,9 @@ export function ConceptCard({ card, name, onPickStep, onConcept, onGlossary, onC
   const [deep, setDeep] = useState(false)
   const [all, setAll] = useState(false)
   const files = all ? card.files : card.files.slice(0, 12)
+  const tables = all ? card.tables : card.tables.slice(0, 8)
   const steps = all ? card.steps : card.steps.slice(-12)
-  const more = card.files.length - files.length + card.steps.length - steps.length
+  const more = card.files.length - files.length + card.steps.length - steps.length + card.tables.length - tables.length
   return (
     <section className="concept" aria-label={`About ${card.city}`}>
       <header className="concept__head">
@@ -34,7 +35,19 @@ export function ConceptCard({ card, name, onPickStep, onConcept, onGlossary, onC
           <h3 className="concept__h">What it really is</h3>
           <p>{card.layer2}</p>
           <h3 className="concept__h">In your project</h3>
-          {card.files.length === 0 && card.steps.length === 0 && <p className="concept__none">Nothing in this project yet.</p>}
+          {card.files.length === 0 && card.steps.length === 0 && card.tables.length === 0 && <p className="concept__none">Nothing in this project yet.</p>}
+          {tables.length > 0 && (
+            <ul className="concept__tables" aria-label="Tables">
+              {tables.map((t) => (
+                <li key={t.name}>
+                  <details>
+                    <summary><b>{t.name}</b> {t.columns.length} {t.columns.length === 1 ? 'column' : 'columns'}{t.links.length > 0 && `, linked to ${t.links.join(', ')}`}</summary>
+                    <ul>{t.columns.map((c) => <li key={c.name}><code>{c.name}</code> {c.type}</li>)}</ul>
+                  </details>
+                </li>
+              ))}
+            </ul>
+          )}
           {files.length > 0 && <ul className="concept__files">{files.map((f) => <li key={f}><code>{f}</code></li>)}</ul>}
           {steps.length > 0 && (
             <ul className="concept__steps">

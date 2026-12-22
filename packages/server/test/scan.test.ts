@@ -35,6 +35,17 @@ describe('scanProject', () => {
     expect(opened.some((p) => /\.env/.test(p))).toBe(false)
   })
 
+  test('reads tables from schema files in order, never a seed, and never through a symlink', async () => {
+    const root = folder({
+      'db/migrations/V1__a.sql': 'create table orders (id int, note text)', 'db/migrations/V10__c.sql': 'alter table orders rename column total to amount',
+      'db/migrations/V2__b.sql': 'alter table orders add column total int', 'db/migrations/seed.sql': 'create table fake (id int)',
+      'elsewhere.txt': 'create table linked (id int)',
+    })
+    symlinkSync(join(root, 'elsewhere.txt'), join(root, 'db/migrations/V11__d.sql'))
+    const b = await scanProject(root)
+    expect(b?.tables?.map((t) => [t.name, t.columns.map((c) => c.name)])).toEqual([['orders', ['id', 'note', 'amount']]])
+  })
+
   test('reads dependency names from package.json, requirements.txt and pyproject.toml', async () => {
     const root = folder({
       'package.json': JSON.stringify({ dependencies: { next: '15', stripe: '^17' }, devDependencies: { vitest: '4' } }),
