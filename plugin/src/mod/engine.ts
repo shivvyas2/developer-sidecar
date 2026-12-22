@@ -6,8 +6,8 @@ export interface Engine {
   process: {
     run(argv: readonly string[], init?: { stdin?: string; timeoutMs?: number }): Promise<{ exitCode: number; stdout: string; stderr: string }>
   }
-  http: { fetch(url: string, init?: { method?: string; headers?: Record<string, string> }): Promise<{ status: number; ok: boolean; headers: Record<string, string>; text: string }> }
-  command: { register(c: { name: string; description: string; argumentHint?: string }): Promise<unknown> }
+  http: { fetch(url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }): Promise<{ status: number; ok: boolean; headers: Record<string, string>; text: string }> }
+  command: { register(c: { name: string; description: string; argumentHint?: string; immediate?: true }): Promise<unknown> }
   ui: {
     status(text: string | undefined): void
     toast(text: string): void
@@ -22,7 +22,7 @@ export interface RenderEvent {
   component: string
   requestId?: string
   viewport?: { columns: number; rows: number }
-  props: { hasSurvey?: boolean } & Record<string, unknown>
+  props: { hasSurvey?: boolean; isWorking?: boolean; isFocused?: boolean } & Record<string, unknown>
 }
 
 // The engine's hook inputs and results are loosely typed here on purpose: the engine validates them.

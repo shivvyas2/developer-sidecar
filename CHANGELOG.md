@@ -6,6 +6,29 @@ All notable changes to Developer Sidecar are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Questions while Claude works.** When Claude does something worth
+  understanding, such as adding a column, opening a storage bucket or
+  scoring people, a short question about a made-up situation appears above
+  the prompt. Press 1, 2 or 3. A wrong answer gets a hint and another try,
+  and when more than one answer is fair it says so. There are questions on
+  data, security, scale, AWS and Google Cloud, shipping, design, phones and
+  ethics. At most one for each thing you ask, never the same one after you
+  settle or skip it, and Claude never waits for it. It costs no tokens.
+  `/sidecar learn off` stops them for good.
+- **iPhone, Java and cloud projects get a town of their own.** Swift
+  screens, Spring controllers, services and repositories, and Terraform,
+  AWS and Google Cloud setup files now become the right buildings, also
+  when one repository holds several kinds of project.
+
+### Changed
+
+- `/sidecar` commands now run while Claude is working instead of waiting
+  for the turn to end.
+- Deploys with `cdk`, `sam`, `serverless`, `terraform apply` and `gcloud`
+  are shown as going live.
+
 ## [0.2.0] - 2026-12-13
 
 ### Added

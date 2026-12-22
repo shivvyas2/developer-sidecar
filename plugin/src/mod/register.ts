@@ -1,6 +1,6 @@
 /**
  * Developer Sidecar inside Claude Code (spec §7): pane, status line, band, toasts and /sidecar.
- * Capture stays with the classic hooks; this module only reads the local server.
+ * Capture stays with the classic hooks; this module only reads the local server, and tells it which questions were settled.
  * Every helper that takes `$` is a top-level function: the engine's validator requires it.
  */
 import type { Attention, ExplainerState, FeedStep } from '@sidecar/shared'
@@ -8,6 +8,7 @@ import { renderText, type Line, type Tone } from '@sidecar/ui-kit'
 import { due, FAST_MS, newCadence, recordPoll, type Cadence } from './cadence'
 import { HELP, parseCommand } from './commands'
 import type { Engine, On, RenderEvent } from './engine'
+import { asText, close, freshLearning, look, reply, setOff, withProgress, type Learning } from './learn'
 import { bandLine, basename, emptyState, explainerPrint, plain, readoutOf, statusLine, stepsPrint, textModel, workstationUrl, type ModState } from './model'
 import { paneScene } from './scene'
 import { freshMemory, milestones, type ToastMemory } from './toasts'
@@ -29,6 +30,8 @@ let memory: ToastMemory = freshMemory()
 /** null until the first publish, so a new session always sets (or clears) the status line. */
 let lastStatus: string | undefined | null = null
 let latest = { id: '', at: 0 }
+let learning: Learning = freshLearning()
+let knowsProgress = false
 let muted = false
 let bandHidden = false
 let busy = false
@@ -49,6 +52,8 @@ function resetSession(id: string, now: number): void {
   memory = freshMemory()
   lastStatus = null
   latest = { id: '', at: 0 }
+  learning = { off: learning.off, done: learning.done, turn: null }
+  knowsProgress = false
   muted = false
   bandHidden = false
   offlinePolls = 0
@@ -110,6 +115,19 @@ function announce($: Engine): void {
   if (!muted) for (const t of toasts) $.ui.toast(t)
 }
 
+/** Remembers a settled question, or that questions are off. A miss only means it may be asked again. */
+async function remember($: Engine, change: { off?: boolean; done?: string }): Promise<void> {
+  await within($, $.http.fetch(`http://127.0.0.1:${state.port}/api/lessons`, {
+    method: 'PUT', headers: { 'x-sidecar-token': token, 'content-type': 'application/json' }, body: JSON.stringify(change),
+  }), FETCH_TIMEOUT_MS).catch(() => undefined)
+}
+
+function learn($: Engine, step: { next: Learning; settled?: string }): void {
+  learning = step.next
+  $.ui.invalidate('ui.render')
+  if (step.settled) void remember($, { done: step.settled })
+}
+
 async function poll($: Engine): Promise<void> {
   if (busy || !sessionId) return
   busy = true
@@ -140,6 +158,10 @@ async function poll($: Engine): Promise<void> {
     }
     // Only the steps decide online or offline: a failing explainer keeps the last state it had.
     const explainer = await get<ExplainerState>($, '/api/explainer').catch(() => state.explainer)
+    if (!knowsProgress) {
+      learning = withProgress(learning, await get<unknown>($, '/api/lessons').catch(() => null))
+      knowsProgress = true
+    }
     const steps = fresh ?? state.steps
     const print = fresh ? stepsPrint(fresh) : stepsSeen
     const changed = state.offline || print !== stepsSeen || attention !== state.attention || explainerPrint(explainer) !== explainerPrint(state.explainer)
@@ -149,7 +171,9 @@ async function poll($: Engine): Promise<void> {
     else delete state.attention
     offlinePolls = 0
     cadence = recordPoll(cadence, now, changed ? 'changed' : 'same')
-    if (changed) {
+    const before = learning
+    if (!muted) learning = look(learning, steps)
+    if (changed || learning !== before) {
       show($, now)
       announce($)
     }
@@ -182,12 +206,32 @@ function tick($: Engine): void {
   else $.ui.invalidate('ui.render')
 }
 
+/** The question, its options as buttons a digit presses, and what was said about the last answer. */
+function lessonEl($: Engine, e: RenderEvent): unknown {
+  const open = learning.open
+  if (!open) return undefined
+  const { Box, Text, Button } = $.ui.resolve(e)
+  const { lesson, said, settled } = open
+  // A digit in an empty prompt presses a band button. Once Claude has stopped, that digit may be meant for Claude.
+  const keys = e.component !== 'AbovePrompt' || !!e.props.isWorking || !!e.props.isFocused
+  const button = (key: string, digit: number, label: string, onPress: () => void, quiet = false) =>
+    h(Button, { key, plain: true, onPress, ...(quiet ? { dimColor: true } : {}), ...(keys ? { label, hotkey: String(digit) } : { label: `${digit}: ${label}` }) })
+  const options = settled ? [] : lesson.options.map((o, i) => button(`answer-${i + 1}`, i + 1, o.text, () => learn($, reply(learning, i + 1))))
+  return h(Box, { flexDirection: 'column' },
+    h(Text, { bold: !said, dimColor: !!said }, `◆ ${lesson.story}`),
+    ...(said ? [h(Text, null, said.text)] : []),
+    ...options,
+    button('close', 0, settled ? 'Close' : 'Skip', () => learn($, close(learning)), true),
+    ...(keys || settled ? [] : [h(Text, { dimColor: true }, 'Click one, or type /sidecar 1')]))
+}
+
 async function drawPane($: Engine, e: RenderEvent): Promise<unknown> {
   const els = $.ui.resolve(e)
   const { Box, Text, Svg } = els
   const mono = e.surface !== 'terminal'
   const lines = renderText(textModel(state), e.viewport?.columns ?? 80, e.viewport?.rows ?? 24)
-  const cards = lines.map((l) => lineEl(Text, l, mono))
+  const question = muted ? undefined : lessonEl($, e)
+  const cards = [...(question ? [question] : []), ...lines.map((l) => lineEl(Text, l, mono))]
   if (e.surface === 'terminal' || !Svg || state.offline) {
     stopAnimation()
     return h(Box, { flexDirection: 'column' }, ...cards)
@@ -213,7 +257,7 @@ function drawBand($: Engine, e: RenderEvent, line: string): unknown {
 }
 
 async function begin($: Engine, cwd: string): Promise<void> {
-  await $.command.register({ name: 'sidecar', description: 'Developer Sidecar: open the pane, or web, off, on', argumentHint: '[web|off|on]' })
+  await $.command.register({ name: 'sidecar', description: 'Developer Sidecar: open the pane, or web, off, on', argumentHint: '[web|off|on|1|2|3|skip|learn off]', immediate: true })
   state = { ...emptyState(), project: basename(cwd) }
   token = ''
   resetSession(await $.session.id(), await $.clock.now())
@@ -240,7 +284,22 @@ export function register(on: On): void {
     if (cmd.kind === 'mute') {
       muted = cmd.muted
       $.ui.invalidate('ui.render')
-      return { text: muted ? 'Sidecar band and toasts are off for this session.' : 'Sidecar band and toasts are on.' }
+      return { text: muted ? 'Sidecar band, questions and toasts are off for this session.' : 'Sidecar band, questions and toasts are on.' }
+    }
+    if (cmd.kind === 'answer') {
+      if (!learning.open || learning.open.settled) return { text: 'There is no question to answer right now.' }
+      learn($, reply(learning, cmd.option))
+      return { text: learning.open ? asText(learning.open) : '' }
+    }
+    if (cmd.kind === 'skip') {
+      const had = !!learning.open
+      learn($, close(learning))
+      return { text: had ? 'Skipped. That question will not come back.' : 'There is no question to skip.' }
+    }
+    if (cmd.kind === 'learn') {
+      learn($, { next: setOff(learning, !cmd.on) })
+      await remember($, { off: !cmd.on })
+      return { text: cmd.on ? 'Sidecar will ask a question now and then, at most one for each thing you ask Claude.' : 'Sidecar will not ask questions. /sidecar learn on brings them back.' }
     }
     const opened = await $.ui.open({ id: PANE, title: 'Sidecar' })
     return { text: opened.isPlaced ? `Sidecar pane open. Workstation: ${url}` : `The Sidecar pane needs a wider window. Workstation: ${url}` }
@@ -252,6 +311,8 @@ export function register(on: On): void {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e: RenderEvent, next) => {
     const line = bandLine(state)
     if (!line || muted || bandHidden || e.props.hasSurvey) return next(e)
+    const question = lessonEl($, e)
+    if (question) return question
     return drawBand($, e, line)
   }).catch(($, e, next) => next(e))
 }

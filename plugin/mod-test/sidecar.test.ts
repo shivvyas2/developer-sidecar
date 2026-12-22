@@ -25,13 +25,15 @@ interface World {
   rev: string | null
   explainerDown: boolean
   stepFetches: number
+  progress: unknown
+  saved: unknown[]
   clock: { advance(ms: number): Promise<void>; settle(): Promise<void> }
 }
 
 // on is the test's registrar; its hooks stand beneath the mod.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the engine test kit types live outside the repo build
 function world(on: any, steps: unknown[] = []): World {
-  const w = { steps, online: true, port: 7391, statuses: [], toasts: [], runs: [], urls: [], sid: 'S1', hang: false, renders: 0, rev: 'r1', explainerDown: false, stepFetches: 0 } as unknown as World
+  const w = { steps, online: true, port: 7391, statuses: [], toasts: [], runs: [], urls: [], sid: 'S1', hang: false, renders: 0, rev: 'r1', explainerDown: false, stepFetches: 0, progress: { off: false, done: [] }, saved: [] } as unknown as World
   w.clock = mock.clock(on)
   let seen = ''
   let version = 0
@@ -48,7 +50,7 @@ function world(on: any, steps: unknown[] = []): World {
     const out = e.argv.some((a) => a.endsWith('locate.cjs')) ? JSON.stringify({ port: w.port, token: 'T' }) : ''
     return { value: { exitCode: 0, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
-  on('http.fetch', async (_$: unknown, e: { url: string; init?: { headers?: Record<string, string> } }) => {
+  on('http.fetch', async (_$: unknown, e: { url: string; init?: { headers?: Record<string, string>; body?: string } }) => {
     w.urls.push(e.url)
     // A server that accepts the connection and never answers.
     if (w.hang) return new Promise(() => {})
@@ -58,6 +60,10 @@ function world(on: any, steps: unknown[] = []): World {
     if (e.url.includes('/api/explainer')) {
       if (w.explainerDown) return { value: { status: 500, ok: false, headers: {}, text: '' } }
       return { value: { status: 200, ok: true, headers: {}, text: JSON.stringify({ level: 'haiku', provider: 'api', status: 'ready', tokens: { input: 1000, output: 234 } }) } }
+    }
+    if (e.url.endsWith('/api/lessons')) {
+      if (e.init?.body) w.saved.push(JSON.parse(e.init.body))
+      return { value: { status: 200, ok: true, headers: {}, text: JSON.stringify(w.progress) } }
     }
     // Like the real server, the revision moves whenever the steps change.
     const body = JSON.stringify(w.steps)
@@ -265,4 +271,75 @@ test('plan 5: a malformed earlier scene still draws the latest scene on desktop'
   await start($, w)
   const pane = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', props: {} as never, requestId: 'sidecar', viewport: { columns: 80, rows: 30 } })
   expect((await pane.findAll({ type: 'Svg' })).length).toBe(1)
+})
+
+const asked = (n: number) => step(n, 'prompt', 'ok', { toolName: 'UserPrompt', input: { prompt: 'go' } })
+const migration = (n: number) => step(n, 'data', 'running', { toolName: 'Write', input: { file_path: 'db/migrations/2.sql', content: 'ALTER TABLE orders ADD COLUMN discount int' } })
+
+for (const surface of SURFACES) {
+  test(`learning on ${surface}: a question while Claude works, a hint, then the idea`, async ($, on) => {
+    const w = world(on, [])
+    await start($, w)
+    w.steps = [asked(1), migration(2)]
+    await w.clock.advance(1000)
+    const band = await $.ui.mount({ plugin: PLUGIN, surface, component: 'AbovePrompt', props: { hasSurvey: false } as never })
+    expect(await band.find({ text: /10,000 old orders/ })).toBeDefined()
+    await band.press({ key: 'answer-3' })
+    expect(await band.find({ text: /Not quite\..*Hint:/ })).toBeDefined()
+    expect(w.saved).toEqual([])
+    await band.press({ key: 'answer-1' })
+    await w.clock.settle()
+    expect(await band.find({ text: /^Yes\./ })).toBeDefined()
+    expect(w.saved).toEqual([{ done: 'add-column' }])
+    await band.press({ key: 'close' })
+    expect(await band.find({ text: /Caption 2/ })).toBeDefined()
+    expect(w.saved.length).toBe(1)
+  })
+}
+
+test('learning: digits are armed only while Claude works, so a reply to Claude is never taken', async ($, on) => {
+  const w = world(on, [])
+  await start($, w)
+  w.steps = [asked(1), migration(2)]
+  await w.clock.advance(1000)
+  const mount = (isWorking: boolean) => $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'AbovePrompt', props: { hasSurvey: false, isWorking } as never })
+  const hotkeys = async (isWorking: boolean) => (await (await mount(isWorking)).findAll({ type: 'Button' })).map((b: { props: { hotkey?: string } }) => b.props.hotkey)
+  expect(await hotkeys(true)).toEqual(['1', '2', '3', '0'])
+  expect(await hotkeys(false)).toEqual([undefined, undefined, undefined, undefined])
+  expect(await (await mount(false)).find({ text: /\/sidecar 1/ })).toBeDefined()
+})
+
+test('learning: answers by command, and the pane shows the question', async ($, on) => {
+  const w = world(on, [])
+  await start($, w)
+  w.steps = [asked(1), migration(2)]
+  await w.clock.advance(1000)
+  const pane = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'Pane', props: {} as never, requestId: 'sidecar', viewport: { columns: 80, rows: 30 } })
+  expect(await pane.find({ text: /10,000 old orders/ })).toBeDefined()
+  expect(await $.command.run({ command: 'sidecar', args: '1' } as never)).toMatchObject({ text: expect.stringContaining('Yes.') })
+  expect(await $.command.run({ command: 'sidecar', args: '1' } as never)).toMatchObject({ text: expect.stringContaining('no question') })
+})
+
+test('learning: quiet for history, settled questions, off, and a server without the route', async ($, on) => {
+  const w = world(on, [asked(1), migration(2)])
+  w.progress = 'not json we know'
+  await start($, w)
+  const band = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'AbovePrompt', props: { hasSurvey: false } as never })
+  expect(await band.find({ text: /10,000/ })).toBeUndefined()
+  await $.command.run({ command: 'sidecar', args: 'learn off' } as never)
+  expect(w.saved).toEqual([{ off: true }])
+  w.steps = [asked(1), migration(2), asked(3), migration(4)]
+  await w.clock.advance(1000)
+  await band.redraw()
+  expect(await band.find({ text: /10,000/ })).toBeUndefined()
+  await $.command.run({ command: 'sidecar', args: 'learn on' } as never)
+  w.steps = [...w.steps, migration(5)]
+  await w.clock.advance(1000)
+  await band.redraw()
+  expect(await band.find({ text: /10,000/ })).toBeDefined()
+  await $.command.run({ command: 'sidecar', args: 'skip' } as never)
+  w.steps = [...w.steps, asked(6), migration(7)]
+  await w.clock.advance(1000)
+  await band.redraw()
+  expect(await band.find({ text: /10,000/ })).toBeUndefined()
 })
