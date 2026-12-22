@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import { dirname, join, parse, relative, resolve, sep } from 'node:path'
 import ignore from 'ignore'
 import { applySchema, isSchemaFile, type Baseline, type GitInfo, type SchemaTable } from '@sidecar/shared'
+import { isManifest, packagesOf } from './manifests'
 
 /**
  * One look at a session's project folder, so the city can draw the project as it already stands.
@@ -23,9 +24,12 @@ const LOCKFILES = new Set([
   'Cargo.lock', 'Gemfile.lock', 'composer.lock',
 ])
 export const SCAN_CAP = 5000
-/** Enough for years of migrations; a file past the size is a data dump, not a schema. */
+/** Enough for years of migrations, and for a repo of many packages. */
 const SCHEMA_FILES = 300
-const SCHEMA_BYTES = 512 * 1024
+const MANIFESTS = 100
+/** A schema past this size is a data dump. */
+const MOST_BYTES = 1024 * 1024
+const ROOT_MANIFESTS = ['package.json', 'requirements.txt', 'pyproject.toml']
 
 export interface ScanOptions {
   /** Most files listed before the remaining folders stand in for theirs. */
@@ -42,25 +46,6 @@ export function parseRemote(url: string): GitInfo['remote'] {
   // the owner may be a group path (gitlab.com/group/sub/repo); an ssh:// URL may name a port
   const m = url.trim().match(/^(?:https?:\/\/(?:[^@/]+@)?|ssh:\/\/(?:[^@/]+@)?|[^@/\s]+@)([^/:\s]+)(?::\d+)?[/:]((?:[^/\s]+\/)*?[^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/)
   return m ? { host: m[1]!.toLowerCase(), owner: m[2]!, name: m[3]! } : null
-}
-
-const nameOf = (spec: string): string => spec.trim().split(/[\s<>=!~;[(@]/)[0]!.trim()
-
-function npmPackages(text: string): string[] {
-  try {
-    const pkg = JSON.parse(text) as Record<string, unknown>
-    return ['dependencies', 'devDependencies'].flatMap((k) => (pkg[k] && typeof pkg[k] === 'object' ? Object.keys(pkg[k]) : []))
-  } catch {
-    return []
-  }
-}
-const requirements = (text: string): string[] =>
-  text.split('\n').map((l) => l.replace(/#.*/, '').trim()).filter((l) => l && !l.startsWith('-')).map(nameOf).filter(Boolean)
-function pyproject(text: string): string[] {
-  // the list ends at a bracket on its own line or after the last quoted entry, not at extras like uvicorn[standard]
-  // an entry may hold the other quote, as in "tomli; python_version < '3.11'"
-  const block = text.match(/^\s*dependencies\s*=\s*\[((?:\s*(?:"[^"]*"|'[^']*')\s*,?)*)\s*\]/m)?.[1] ?? ''
-  return [...block.matchAll(/"([^"]+)"|'([^']+)'/g)].map((m) => nameOf((m[1] ?? m[2])!)).filter(Boolean)
 }
 
 async function isDir(path: string): Promise<boolean> {
@@ -122,6 +107,9 @@ export async function scanProject(cwd: string, opts: ScanOptions = {}): Promise<
   }
   const read = (rel: string) => readIn(here, rel)
 
+  const readSmall = async (rel: string) =>
+    ((await lstat(join(here, rel)).then((s) => s.size, () => Infinity)) <= MOST_BYTES ? read(rel) : null)
+
   const repoAt = await findRepo(here, home)
   const below = repoAt && repoAt.root !== here ? relative(repoAt.root, here).split(sep).join('/') + '/' : ''
   const gitignore = await read('.gitignore')
@@ -158,11 +146,10 @@ export async function scanProject(cwd: string, opts: ScanOptions = {}): Promise<
     if (truncated) { for (const d of queue) folders.add(d.split('/')[0]!); break }
   }
 
-  const packages = [...new Set([
-    ...npmPackages((await read('package.json')) ?? ''),
-    ...requirements((await read('requirements.txt')) ?? ''),
-    ...pyproject((await read('pyproject.toml')) ?? ''),
-  ])]
+  // the three at the top are read even when the cap left them out of `files`
+  const manifests = [...new Set([...ROOT_MANIFESTS, ...files.filter(isManifest)])].slice(0, MANIFESTS)
+  const lists = await Promise.all(manifests.map(async (f) => packagesOf(f, (await readSmall(f)) ?? '')))
+  const packages = [...new Set(lists.flat())]
 
   const config = repoAt?.configDir ? await readIn(repoAt.configDir, 'config') : null
   // origin first, else any remote; only `url =` lines inside a [remote] section, never a submodule's
@@ -181,8 +168,7 @@ export async function scanProject(cwd: string, opts: ScanOptions = {}): Promise<
   let tables: SchemaTable[] = []
   const schemas = files.filter(isSchemaFile).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).slice(0, SCHEMA_FILES)
   for (const f of schemas) {
-    const size = await lstat(join(here, f)).then((s) => s.size, () => Infinity)
-    const text = size <= SCHEMA_BYTES ? await read(f) : null
+    const text = await readSmall(f)
     if (text) tables = applySchema(tables, text, f)
   }
 
