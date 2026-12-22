@@ -13,7 +13,9 @@ const VENDORS: Array<[RegExp, string]> = [
   [/slack/i, 'Slack'],
   [/mongodb|mongoose/i, 'MongoDB'],
   [/neon\.tech|@neondatabase/i, 'Neon'],
-  [/aws|amazonaws/i, 'AWS'],
+  // whole words only: "draws" and "laws" are not AWS
+  [/(?<![A-Za-z])(aws|AWS|Aws)(?![a-z])|amazonaws|boto3/, 'AWS'],
+  [/google-?cloud|googleapis\.com|(?<![A-Za-z])(gcp|GCP|gcloud)(?![a-z])/i, 'Google Cloud'],
 ]
 
 export function detectVendor(text: string): string | undefined {
@@ -29,7 +31,7 @@ const KINDS: Record<string, VendorKind> = {
   Clerk: 'login',
   // Supabase sits with the databases because that is what most projects use it for
   Supabase: 'database', Firebase: 'database', MongoDB: 'database', Neon: 'database',
-  AWS: 'cloud',
+  AWS: 'cloud', 'Google Cloud': 'cloud',
   OpenAI: 'ai', Anthropic: 'ai',
   Vercel: 'hosting',
   GitHub: 'code',

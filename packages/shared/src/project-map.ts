@@ -2,6 +2,7 @@ import { isRecord } from './hook-payload'
 import { basename, fileOf, str } from './input'
 import { envFilesIn, INSTALL, packagesIn, segments } from './shell'
 import type { Baseline } from './city/baseline'
+import { detectTypes, signalsIn, sortByType } from './project-type'
 import type { FeedStep } from './step'
 import { detectVendor } from './vendors'
 
@@ -128,6 +129,9 @@ export function projectMap(steps: readonly MapStep[], cwd?: string, baseline?: B
   const root = cwd ? cwd.replace(/\/+$/, '') + '/' : ''
   const rel = (p: string) => (root && p.startsWith(root) ? p.slice(root.length) : p.replace(/^\/+/, ''))
 
+  const parts = detectTypes(signalsIn(baseline?.files ?? []))
+  const sort = (file: string) => sortByType(file, parts, humanize) ?? classify(file)
+
   const touch = (kind: MapKind, key: string, name: string, step: MapStep, file?: string) => {
     const id = `${kind}:${key}`
     const item = items.get(id) ?? { id, kind, name, files: [], stepIds: [], state: 'seen' as MapState }
@@ -146,7 +150,7 @@ export function projectMap(steps: readonly MapStep[], cwd?: string, baseline?: B
   }
   if (baseline) {
     for (const f of baseline.files) {
-      const c = classify(f)
+      const c = sort(f)
       if (c) seed(c.kind, c.key, c.name, f)
       const vendor = detectVendor(stem(f))
       if (vendor && c?.kind !== 'service' && CODE.test(f)) seed('service', vendor, vendor, f)
@@ -167,7 +171,7 @@ export function projectMap(steps: readonly MapStep[], cwd?: string, baseline?: B
 
     if (path) {
       const r = rel(path)
-      const c = classify(r)
+      const c = sort(r)
       if (c) touch(c.kind, c.key, c.name, step, r)
       if (c?.kind === 'data' && c.key === 'tables') {
         for (const t of tablesIn([str(input.content), str(input.new_string)].join('\n'))) touch('data', `table:${t.toLowerCase()}`, `${humanize(t)} table`, step, r)
