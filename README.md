@@ -43,7 +43,7 @@ Everything runs on your machine. The only thing that ever leaves it is the optio
   - `/sidecar web` gives the workstation link, and `/sidecar off` and `/sidecar on` hide or show the band and toasts for the session.
   - The VS Code extension has no in-editor surface yet. Its steps still reach the browser workstation.
 - **Works with any Claude Code session.** Terminal, the desktop app, and IDE terminals all feed the same local workstation. Several sessions at once share one server.
-- **Never slows Claude down.** Hooks hand events off in a few milliseconds and always succeed, even when the sidecar is not running.
+- **Never slows Claude down.** Hooks hand events off in a few milliseconds and always succeed, even when the sidecar is not running. That is right for hooks that only watch, like these. Don't copy it into a hook that is meant to block something: a guard should block when it fails, not let everything through.
 
 ## Quick start
 
