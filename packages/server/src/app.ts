@@ -2,7 +2,7 @@ import { readFileSync, statSync } from 'node:fs'
 import { extname, join, normalize, sep } from 'node:path'
 import { Hono, type Context, type Next } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
-import { SIDECAR_NAME, SettingsSchema, SidecarEventSchema } from '@sidecar/shared'
+import { LESSONS, SIDECAR_NAME, SettingsSchema, SidecarEventSchema } from '@sidecar/shared'
 import type { Explainer } from './explainer/recap'
 import type { Hub } from './hub'
 import type { Pipeline } from './pipeline'
@@ -108,6 +108,14 @@ export function createApp(o: AppOptions): Hono {
     const settings = o.settings.set(parsed.data)
     o.explainer.settingsChanged()
     return c.json({ settings, explainer: o.explainer.state() })
+  })
+  app.get('/api/lessons', (c) => c.json(o.store.lessons()))
+  app.put('/api/lessons', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { off?: unknown; done?: unknown } | null
+    const off = typeof body?.off === 'boolean' ? body.off : undefined
+    const done = LESSONS.find((l) => l.id === body?.done)?.id
+    if (off === undefined && !done) return c.json({ error: 'invalid lesson progress' }, 400)
+    return c.json(o.store.updateLessons({ ...(off !== undefined ? { off } : {}), ...(done ? { done } : {}) }))
   })
   app.get('/api/explainer', (c) => c.json(o.explainer.state()))
   app.get('/api/sessions/:id/decisions', (c) => c.json(o.store.listDecisions(c.req.param('id'))))

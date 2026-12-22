@@ -51,11 +51,17 @@ describe('/sidecar arguments', () => {
     ['WEB', { kind: 'web' }],
     ['off', { kind: 'mute', muted: true }],
     ['on', { kind: 'mute', muted: false }],
+    ['2', { kind: 'answer', option: 2 }],
+    ['4', { kind: 'help' }],
+    ['skip', { kind: 'skip' }],
+    ['learn  off', { kind: 'learn', on: false }],
+    ['learn on', { kind: 'learn', on: true }],
+    ['learn', { kind: 'help' }],
     ['bogus', { kind: 'help' }],
   ])('%j', (args, expected) => {
     expect(parseCommand(args)).toEqual(expected)
   })
   test('help names every form', () => {
-    for (const form of ['/sidecar', '/sidecar web', '/sidecar off', '/sidecar on']) expect(HELP).toContain(form)
+    for (const form of ['/sidecar', '/sidecar web', '/sidecar off', '/sidecar on', '/sidecar skip', '/sidecar learn off', '/sidecar learn on']) expect(HELP).toContain(form)
   })
 })

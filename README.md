@@ -40,8 +40,9 @@ Everything runs on your machine. The only thing that ever leaves it is the optio
   - A band above the prompt shows the latest step in plain words, an `[OPEN WORKSTATION]` link and a Hide button.
   - Toasts mark milestones: tests failing, tests passing again, a first connection to a service, and a deploy.
   - `/sidecar` opens a pane. On Claude Code Desktop it shows the drawn scene above the cards. In the terminal it shows the same cards drawn in box-drawing characters (the pane needs a window about 110 columns wide).
-  - `/sidecar web` gives the workstation link, and `/sidecar off` and `/sidecar on` hide or show the band and toasts for the session.
+  - `/sidecar web` gives the workstation link, and `/sidecar off` and `/sidecar on` hide or show the band, questions and toasts for the session.
   - The VS Code extension has no in-editor surface yet. Its steps still reach the browser workstation.
+- **Questions while Claude works.** When Claude does something worth understanding, a short question about a made-up situation appears above the prompt, like "Your shop adds a discount column. What should 10,000 old orders show?" While Claude is working, press 1, 2 or 3 in an empty prompt; at any time, click an answer or type `/sidecar 1`. A wrong answer gets a hint and a second try. The questions cover data, security, scale, AWS and Google Cloud, shipping, design, phones and ethics. They are written in advance, so they cost no tokens, and Claude never waits for one. `/sidecar skip` passes, and `/sidecar learn off` stops them for good.
 - **Works with any Claude Code session.** Terminal, the desktop app, and IDE terminals all feed the same local workstation. Several sessions at once share one server.
 - **Never slows Claude down.** Hooks hand events off in a few milliseconds and always succeed, even when the sidecar is not running.
 
@@ -129,6 +130,7 @@ The server listens on port 7377 (or `SIDECAR_PORT`). If that port is taken it tr
 - Every API and WebSocket request needs a random per-install token, stored in `$SIDECAR_HOME/token` with file mode 600. The `Host` and `Origin` headers are checked, so other websites cannot reach it.
 - Secrets are scrubbed twice, in the hook and again on the server, before anything is stored or sent anywhere. Scrubbing is pattern based and covers API keys and tokens in common formats, `Authorization` and `Cookie` headers, `password=` style pairs, PEM blocks, and values read from your `.env` files.
 - AI recaps send a short summary of each finished turn (a line per step and the end of any failed output, never file contents), with known secret patterns and `.env` values removed, to Anthropic directly or through your Claude Code login (which uses whatever backend your `claude` command is configured for). Nothing else leaves your machine, and there is no telemetry.
+- Which questions you settled or skipped is kept in the local database, without your answers. Deleting all sessions clears it.
 - Text from the model is always shown as plain text, never as HTML.
 
 See [SECURITY.md](SECURITY.md) to report a vulnerability.

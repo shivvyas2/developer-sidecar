@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import type {
-  Attention, Baseline, DecisionEntry, FeedStep, GlossaryEntry, RecapEntry, SessionSummary, SidecarEvent, StepExplanation, TokenUsage,
+  Attention, Baseline, DecisionEntry, FeedStep, GlossaryEntry, LessonProgress, RecapEntry, SessionSummary, SidecarEvent, StepExplanation, TokenUsage,
 } from '@sidecar/shared'
 
 export interface Store {
@@ -32,6 +32,9 @@ export interface Store {
   unavailableRecaps(): RecapEntry[]
   addUsage(u: TokenUsage): TokenUsage
   usage(): TokenUsage
+  /** Across sessions, so a question that was settled is not asked again. */
+  lessons(): LessonProgress
+  updateLessons(change: { off?: boolean; done?: string }): LessonProgress
   getSession(id: string): SessionSummary | undefined
   lastPrompt(sessionId: string): string | undefined
   /** The project scan taken when the session began. */
@@ -258,6 +261,16 @@ export function openStore(path: string): Store {
       upMeta.run('usage', JSON.stringify(next))
       return next
     },
+    lessons() {
+      const row = getMeta.get('lessons') as { value: string } | undefined
+      return row ? (JSON.parse(row.value) as LessonProgress) : { off: false, done: [] }
+    },
+    updateLessons({ off, done }) {
+      const cur = this.lessons()
+      const next = { off: off ?? cur.off, done: done && !cur.done.includes(done) ? [...cur.done, done] : cur.done }
+      upMeta.run('lessons', JSON.stringify(next))
+      return next
+    },
     getSession(id) {
       const row = getSession.get(id) as unknown as SessionRow | undefined
       return row ? toSession(row) : undefined
@@ -280,7 +293,11 @@ export function openStore(path: string): Store {
       bump(id)
     },
     deleteAll() {
-      tx(() => { for (const t of SESSION_TABLES) db.exec(`DELETE FROM ${t}`) })
+      tx(() => {
+        for (const t of SESSION_TABLES) db.exec(`DELETE FROM ${t}`)
+        // what was answered goes with everything else; turning the questions off is a setting, and stays
+        upMeta.run('lessons', JSON.stringify({ off: this.lessons().off, done: [] }))
+      })
       epoch += 1
       revs.clear()
     },
