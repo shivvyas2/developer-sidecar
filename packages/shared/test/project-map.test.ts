@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { humanize, projectMap, tablesIn, type MapKind } from '../src/project-map'
+import { humanize, projectMap, tablesIn, tablesNow, type MapKind } from '../src/project-map'
 import type { FeedStep } from '../src/step'
 import type { Baseline } from '../src/city/baseline'
 
@@ -180,4 +180,12 @@ describe('baseline', () => {
     const steps = [write('app/page.tsx'), bash('npm install stripe', 'install')]
     expect(projectMap(steps, '/p', undefined)).toEqual(projectMap(steps, '/p'))
   })
+})
+
+test('tablesNow plays what Claude wrote over what the scan found', () => {
+  const baseline = { files: [], packages: [], folders: [], truncated: false, scannedAt: 1, git: { repo: false, remote: null, ignoresSecrets: false, ignoresDeps: false, ignoresBuild: false, readme: false },
+    tables: [{ name: 'orders', file: '1.sql', columns: [{ name: 'id', type: 'int' }], links: [] }] }
+  const s = (id: string, status: 'ok' | 'failed', content: string) => ({ id, status, category: 'data' as const, toolName: 'Write', input: { file_path: '/p/db/migrations/2.sql', content } })
+  const now = tablesNow([s('a', 'ok', 'alter table orders add column discount int'), s('b', 'failed', 'drop table orders')], baseline)
+  expect(now[0]!.columns.map((c) => c.name)).toEqual(['id', 'discount'])
 })

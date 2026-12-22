@@ -17,6 +17,14 @@ All notable changes to Developer Sidecar are recorded here. The format follows
   ethics. At most one for each thing you ask, never the same one after you
   settle or skip it, and Claude never waits for it. It costs no tokens.
   `/sidecar learn off` stops them for good.
+- **Your database, table by table.** Go deeper on the warehouse to see each
+  table, its columns and what it links to, read from your SQL migrations or
+  Prisma schema and kept current as Claude writes more. Sidecar never
+  connects to a database.
+- **Database changes in plain words.** "Removing note from orders, with
+  everything stored in it" instead of a general caption, and a CHECK THIS
+  toast in the terminal when a change could lose data or break the running
+  app.
 - **iPhone, Java and cloud projects get a town of their own.** Swift
   screens, Spring controllers, services and repositories, and Terraform,
   AWS and Google Cloud setup files now become the right buildings, also

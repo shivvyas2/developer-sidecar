@@ -31,6 +31,7 @@ Everything runs on your machine. The only thing that ever leaves it is the optio
 - **AI recaps.** When Claude finishes a turn, one short request to Claude Haiku adds a plain summary, what it means for your app, and any decisions and terms worth knowing. One call per turn, however many steps it took, so it costs a fraction of explaining each step.
 - **What you're building.** The Whiteboard maps the project from what Claude has looked at and changed: pages and screens, behind the scenes, your data, outside services, secret settings, checks and building blocks. The stage town uses the same names.
 - **A first look.** Before your first session, the Stage plays a sample session marked SAMPLE. Tap anything on the stage to see what it is, or open "What am I looking at?" for the whole key.
+- **Your database, table by table.** The warehouse card lists each table, its columns and what it links to, from your SQL migrations or Prisma schema. A change that could lose data is said in plain words, with a CHECK THIS toast in the terminal.
 - **The steps as a story.** The step drawer groups steps under each thing you asked, folds runs of reading and repeat changes to one file, and marks the check run that fixed an earlier failure.
 - **Decisions.** When Claude picks a library, service, database or approach, the choice, the alternatives and the reason are recorded in the Decisions tab.
 - **Glossary.** The terms from your session, defined in one line each, sorted A to Z.
@@ -130,6 +131,7 @@ The server listens on port 7377 (or `SIDECAR_PORT`). If that port is taken it tr
 - Every API and WebSocket request needs a random per-install token, stored in `$SIDECAR_HOME/token` with file mode 600. The `Host` and `Origin` headers are checked, so other websites cannot reach it.
 - Secrets are scrubbed twice, in the hook and again on the server, before anything is stored or sent anywhere. Scrubbing is pattern based and covers API keys and tokens in common formats, `Authorization` and `Cookie` headers, `password=` style pairs, PEM blocks, and values read from your `.env` files.
 - AI recaps send a short summary of each finished turn (a line per step and the end of any failed output, never file contents), with known secret patterns and `.env` values removed, to Anthropic directly or through your Claude Code login (which uses whatever backend your `claude` command is configured for). Nothing else leaves your machine, and there is no telemetry.
+- To draw your project, the sidecar lists file and folder names, and opens only dependency lists, `.gitignore`, the git config and database schema files (SQL migrations and Prisma). From a schema it keeps the names and types of tables and columns. It never opens a `.env` file for this and never connects to a database.
 - Which questions you settled or skipped is kept in the local database, without your answers. Deleting all sessions clears it.
 - Text from the model is always shown as plain text, never as HTML.
 

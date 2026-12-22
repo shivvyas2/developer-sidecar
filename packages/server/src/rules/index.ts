@@ -1,4 +1,4 @@
-import { detectVendor, ellipsis, ENV_FILE, INSTALL, isRecord, oneOf, packagesIn, segments, TEST, viaRunner, type Category, type SceneSpec, type Step, type Translation } from '@sidecar/shared'
+import { describeChange, detectVendor, ellipsis, ENV_FILE, INSTALL, isRecord, oneOf, packagesIn, segments, TEST, viaRunner, type Category, type SceneSpec, type Step, type Translation } from '@sidecar/shared'
 import { scenes } from '@sidecar/ui-kit/catalog'
 
 export { detectVendor, segments } from '@sidecar/shared'
@@ -38,6 +38,7 @@ const DEPLOY = viaRunner(/(vercel(?=\s*$|\s+(deploy\b|-|\.|\/|~|\d*>))|netlify\s
 const RUN = oneOf(/^(npm|pnpm|yarn|bun)\s+(run\s+)?(dev|start|build|preview)\b/, viaRunner(/(next|vite)\s+(dev|build)\b/), /^python3?\s+\S+\.py\b|^node\s+\S+\.(m?js|ts)\b/)
 const BUILD = oneOf(/^(npm|pnpm|yarn|bun)\s+(run\s+)?build\b/, viaRunner(/(next|vite)\s+build\b/))
 const DATA_FILE = /(schema\.prisma|\/migrations?\/|\.sql$|drizzle|schema\.(ts|js)$|models?\.py$)/i
+const WRITE_TOOLS = new Set(['Write', 'Edit'])
 const DATA_CMD = viaRunner(/(prisma\s+(migrate|db)|drizzle-kit|alembic|knex\s+migrate|supabase\s+db)\b/)
 const GIT = /^(git\s+(commit|push|merge|tag|checkout\s+-b|switch\s+-c|branch)|gh\s+pr\s+(create|merge))\b/
 /** One command that only looks. Anything chained (a newline too), piped, redirected or substituted is not read-only. */
@@ -128,7 +129,10 @@ const RULES: Rule[] = [
   {
     id: 'data',
     match: (c) => DATA_FILE.test(c.file) || !!part(c, DATA_CMD),
-    build: () => ({ caption: 'Setting up where your app’s data is stored', scene: scenes.database }),
+    build: (c) => {
+      const said = WRITE_TOOLS.has(c.name) ? describeChange(str(c.input.content) || str(c.input.new_string)) : null
+      return { caption: said ? short(said.text, 120) : 'Setting up where your app’s data is stored', scene: scenes.database }
+    },
   },
   {
     id: 'external',

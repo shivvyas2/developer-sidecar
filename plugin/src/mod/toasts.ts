@@ -1,5 +1,5 @@
 /** Milestone toasts (spec §7): each at most once per step id, never for steps that were there when the mod loaded. */
-import type { FeedStep } from '@sidecar/shared'
+import { describeChange, type FeedStep } from '@sidecar/shared'
 import { pad3, plain } from './model'
 
 export interface ToastMemory {
@@ -23,6 +23,15 @@ export function vendorOf(step: FeedStep): string | undefined {
   return undefined
 }
 
+/** A schema change that could lose data or break the running app, in plain words. */
+function riskOf(st: FeedStep): string | undefined {
+  if (st.category !== 'data' || (st.toolName !== 'Write' && st.toolName !== 'Edit')) return undefined
+  const input = (st.input ?? {}) as { content?: unknown; new_string?: unknown }
+  const sql = [input.content, input.new_string].find((x) => typeof x === 'string') as string | undefined
+  const said = sql ? describeChange(sql) : null
+  return said?.risky ? plain(said.text) : undefined
+}
+
 export function milestones(steps: readonly FeedStep[], mem: ToastMemory): string[] {
   const out: string[] = []
   let lastTestFailed = false
@@ -31,6 +40,7 @@ export function milestones(steps: readonly FeedStep[], mem: ToastMemory): string
     if (st.category === 'test' && st.status === 'failed') toast = `✕ TESTS FAILED · ${pad3(i + 1)}`
     else if (st.category === 'test' && st.status === 'ok' && lastTestFailed) toast = `✓ TESTS PASSED · ${pad3(i + 1)}`
     else if (st.category === 'deploy' && st.status === 'ok') toast = '▲ DEPLOYED'
+    else if (st.category === 'data' && st.status !== 'failed' && !mem.seen.has(st.id) && riskOf(st)) toast = `▲ CHECK THIS · ${riskOf(st)}`
     else if (st.category === 'external' && st.status === 'ok' && !mem.seen.has(st.id)) {
       const vendor = vendorOf(st)
       if (vendor && !mem.vendors.has(vendor.toLowerCase())) {

@@ -21,6 +21,7 @@ describe('translate', () => {
     ['deploy', bash('vercel --prod'), 'deploy', /live/i],
     ['run', bash('npm run dev'), 'run', /starting/i],
     ['data', step('Write', { file_path: '/p/prisma/schema.prisma', content: '' }), 'data', /data is stored/i],
+    ['data change in words', step('Write', { file_path: '/p/db/migrations/2.sql', content: 'alter table orders drop column note' }), 'data', /Removing note from orders/],
     ['data migration', bash('npx prisma migrate dev'), 'data', /data is stored/i],
     ['external fetch', step('WebFetch', { url: 'https://docs.stripe.com/api' }), 'external', /Stripe/],
     ['external env', step('Edit', { file_path: '/p/.env.local', old_string: '', new_string: '' }), 'external', /secret settings/i],

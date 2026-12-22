@@ -21,6 +21,11 @@ export const BaselineSchema = z.object({
   folders: z.array(z.string()),
   truncated: z.boolean(),
   git: GitInfoSchema,
+  /** What the schema files say; missing from scans made before 0.3. */
+  tables: z.array(z.object({
+    name: z.string(), file: z.string(), links: z.array(z.string()),
+    columns: z.array(z.object({ name: z.string(), type: z.string() })),
+  })).optional(),
   scannedAt: z.number(),
 })
 export type Baseline = z.infer<typeof BaselineSchema>
